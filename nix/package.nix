@@ -7,7 +7,10 @@
       ...
     }:
     let
-      inherit (inputs'.ethereum-nix.packages) mcl bls;
+      # bls ships the libmcl it was built against (its mcl submodule): link that
+      # one. The standalone mcl package is a different release and lacks symbols
+      # libbls384_256 needs (mcl_c5_*, mcl::bint::g_cpuType).
+      inherit (inputs'.ethereum-nix.packages) bls;
       pname = "dkc";
       baseVersion = "1.2.0";
       # Pure flake eval cannot see git tags, only the checked-out revision:
@@ -18,12 +21,9 @@
         inherit pname version;
         src = ../.;
 
-        vendorHash = "sha256-6W+hUANdSqDjCAaucIhRPGQQzUIuKK+Fihbp3KG7osw=";
+        vendorHash = "sha256-32WDG5iAcbiTEz5fEAxn2BilUfzkBGQjQocfm+P/iWQ=";
 
-        buildInputs = [
-          mcl
-          bls
-        ];
+        buildInputs = [ bls ];
 
         env.CGO_LDFLAGS = "-lmcl";
 
