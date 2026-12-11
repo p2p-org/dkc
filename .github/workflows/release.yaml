@@ -120,6 +120,9 @@ jobs:
   release:
     name: Publish Release
     runs-on: ubuntu-26.04
+    # Deployment policy: release tags (v*) only. The only job that holds a
+    # credential (its OIDC token signs and attests the release) runs there.
+    environment: release
     needs:
       - build
       - prepare
