@@ -128,8 +128,8 @@ jobs:
       - prepare
     permissions:
       contents: write # create the GitHub release
-      id-token: write # keyless signing and provenance, no key material anywhere
-      attestations: write # store the provenance attestation on this repository
+      id-token: write # keyless attestations, no key material anywhere
+      attestations: write # store the attestations on this repository (and read them back)
     env:
       release_version: ${{needs.prepare.outputs.release_version}}
       is_prerelease: ${{needs.prepare.outputs.is_prerelease}}
@@ -157,41 +157,52 @@ jobs:
           name: sbom
           path: ./artifacts
 
-      - name: Install cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-
-      # Keyless: the signature is bound to this workflow's OIDC identity, so
-      # there is no private key to store, rotate or leak. A sha256 file says
-      # the archive was not corrupted in transit; a signature says who built it.
-      - name: Sign release artifacts
-        run: |
-          shopt -s nullglob
-          for f in ./artifacts/dkc-*.tar.gz ./artifacts/dkc-*.cdx.json; do
-            cosign sign-blob --yes --bundle "${f}.cosign.bundle" "${f}"
-          done
-
-      # Read every signature back before publishing it: a bundle nobody can
-      # verify is worse than no bundle, because it looks like protection. The
-      # identity is exact rather than a pattern: GITHUB_WORKFLOW_REF expands to
-      # <owner>/<repo>/.github/workflows/<file>@<ref>, so only a signature made
-      # by this release workflow on this tag passes.
-      - name: Verify the signatures are readable
-        run: |
-          shopt -s nullglob
-          for f in ./artifacts/dkc-*.tar.gz ./artifacts/dkc-*.cdx.json; do
-            cosign verify-blob \
-              --bundle "${f}.cosign.bundle" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-              --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" \
-              "${f}"
-          done
-
-      # SLSA provenance: which workflow, which commit, which runner produced
-      # these archives. Verifiable with `gh attestation verify`.
+      # Signed with GitHub artifact attestations: keyless, bound to this
+      # workflow's OIDC identity, so there is no private key to store, rotate
+      # or leak. This is a public repository, so they go through the public
+      # Sigstore instance and are recorded in its transparency log. A sha256
+      # file says the archive was not corrupted in transit; an attestation
+      # says who built it. One provenance attestation covers the archives and
+      # the SBOM, and the SBOM itself is attested over the archives it describes.
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ./artifacts/dkc-*.tar.gz
+            ./artifacts/dkc-*.cdx.json
+
+      - name: Attest the SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ./artifacts/dkc-*.tar.gz
+          sbom-path: ./artifacts/dkc-${{ env.release_version }}.cdx.json
+
+      # Read every attestation back before publishing: an attestation nobody
+      # can verify is worse than none, because it looks like protection. The
+      # identity is exact rather than a pattern: GITHUB_WORKFLOW_REF expands to
+      # <owner>/<repo>/.github/workflows/<file>@<ref>, so only this release
+      # workflow on this tag passes, and --source-ref pins the tag as well.
+      - name: Verify the attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          verify() { # <file> <predicate type>
+            gh attestation verify "$1" \
+              --repo "$GITHUB_REPOSITORY" \
+              --cert-identity "https://github.com/${GITHUB_WORKFLOW_REF}" \
+              --cert-oidc-issuer https://token.actions.githubusercontent.com \
+              --source-ref "$GITHUB_REF" \
+              --predicate-type "$2" > /dev/null
+          }
+          shopt -s nullglob
+          for f in ./artifacts/dkc-*.tar.gz; do
+            verify "$f" https://slsa.dev/provenance/v1
+            verify "$f" https://cyclonedx.org/bom
+          done
+          for f in ./artifacts/dkc-*.cdx.json; do
+            verify "$f" https://slsa.dev/provenance/v1
+          done
 
       - name: Create Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
@@ -199,7 +210,6 @@ jobs:
           files: |
             ./artifacts/dkc-**.tar.gz
             ./artifacts/dkc-**.sha256
-            ./artifacts/dkc-**.cosign.bundle
             ./artifacts/dkc-**.cdx.json
           # The release text is written by hand in the GitHub UI. Generating
           # notes here too produced a second copy of "What's Changed" in an
