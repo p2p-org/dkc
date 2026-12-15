@@ -12,7 +12,8 @@
       # libbls384_256 needs (mcl_c5_*, mcl::bint::g_cpuType).
       inherit (inputs'.ethereum-nix.packages) bls;
       pname = "dkc";
-      baseVersion = "1.2.0";
+      # The last release tag without its `v`: bump it with every release.
+      baseVersion = "1.2.3";
       # Pure flake eval cannot see git tags, only the checked-out revision:
       # suffix the base version with it so binaries are traceable to a commit.
       # shortRev exists for clean trees, dirtyShortRev for dirty ones.
@@ -21,7 +22,7 @@
         inherit pname version;
         src = ../.;
 
-        vendorHash = "sha256-32WDG5iAcbiTEz5fEAxn2BilUfzkBGQjQocfm+P/iWQ=";
+        vendorHash = "sha256-uNZSnzOqRaCcRSyVC8nmOfosj4nrfzD+k/IemTUOAUE=";
 
         buildInputs = [ bls ];
 
@@ -36,6 +37,9 @@
     in
     {
       packages.dkc = dkc;
+      # `nix flake check` (CI) builds the package, so a go.mod change without
+      # a matching vendorHash fails the pull request instead of main.
+      checks.dkc = dkc;
       packages.default = self'.packages.dkc;
       apps.dkc = {
         type = "app";
