@@ -40,9 +40,26 @@ Binaries for the latest version of `dkc` can be obtained from [the releases page
 
 ### Verifying a release
 
-`dkc` handles validator private key material, so it is worth checking that the archive you downloaded is the one the release workflow built. Every release archive is signed and carries build provenance.
+`dkc` handles validator private key material, so it is worth checking that the archive you downloaded is the one the release workflow built. Every release archive carries signed build provenance and a signed SBOM.
 
-The signature is keyless: there is no `dkc` public key to distribute, the signature is bound to the identity of the workflow that produced it. Each archive ships with a `.cosign.bundle` beside it, verified with [cosign](https://github.com/sigstore/cosign):
+The signatures are keyless: there is no `dkc` public key to distribute, each one is bound to the identity of the release workflow that produced it, and recorded in the public Sigstore transparency log. They are GitHub artifact attestations, checked with the [`gh`](https://cli.github.com/) CLI:
+
+```sh
+# Build provenance: which workflow, commit and runner produced the archive
+$ gh attestation verify dkc-<version>-linux-amd64.tar.gz --repo p2p-org/dkc \
+    --signer-workflow p2p-org/dkc/.github/workflows/release.yaml \
+    --source-ref refs/tags/v<version>
+
+# The CycloneDX SBOM attested for the archive
+$ gh attestation verify dkc-<version>-linux-amd64.tar.gz --repo p2p-org/dkc \
+    --signer-workflow p2p-org/dkc/.github/workflows/release.yaml \
+    --source-ref refs/tags/v<version> \
+    --predicate-type https://cyclonedx.org/bom
+```
+
+Releases also carry the SBOM itself (`dkc-<version>.cdx.json`), listing every Go module linked into the binaries; its provenance verifies the same way.
+
+Releases up to v1.2.1 were signed with cosign instead and ship a `.cosign.bundle` beside each archive:
 
 ```sh
 $ cosign verify-blob \
@@ -51,14 +68,6 @@ $ cosign verify-blob \
     --certificate-identity-regexp '^https://github\.com/p2p-org/dkc/' \
     dkc-<version>-linux-amd64.tar.gz
 ```
-
-Build provenance — which workflow, commit and runner produced the archive — is attested to GitHub and checked with the `gh` CLI:
-
-```sh
-$ gh attestation verify dkc-<version>-linux-amd64.tar.gz --repo p2p-org/dkc
-```
-
-Releases also carry a CycloneDX SBOM (`dkc-<version>.cdx.json`) listing every Go module linked into the binaries, signed the same way.
 
 ### Nix
 
