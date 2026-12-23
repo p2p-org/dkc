@@ -17,7 +17,9 @@
       "labels": ["renovate"]
     }
   ],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "semanticCommits": "enabled",
   "commitMessagePrefix": "chore(deps):",
   "vulnerabilityAlerts": {
